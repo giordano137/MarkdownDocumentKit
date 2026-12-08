@@ -1,0 +1,11 @@
+# <type>(<scope>): <summary in the imperative mood, starting lowercase, no full stop>
+#
+# Aim for 50 characters in the first line, 72 is the hard limit.
+# Why is the change needed? What was considered? What is the effect?
+# Wrap the body at 72 characters. Do not repeat the diff.
+#
+# Types:  feat fix docs test refactor perf build ci chore revert
+# Scopes: see CONTRIBUTING.md
+# Footer: Refs: ADR-0003   or   BREAKING CHANGE: <description>
+# Breaking change: put ! before the colon, for example feat(api)!: drop the v1 endpoints
+# Do not add Co-Authored-By or "generated with" lines.

@@ -1,0 +1,100 @@
+#!/bin/sh
+# pre-push hook (template from standards, ADR 0002).
+# Refuses a push when a commit that would be sent carries an author, committer or
+# tagger identity other than the allowed one. Only commits that the remote does not
+# have yet are checked, so history that is already published is left alone.
+#
+# Allowed:
+#   - author and committer: the handle with its GitHub noreply address (below)
+#   - bots with a GitHub noreply address (dependabot[bot], github-actions[bot], ...)
+#   - GitHub's web committer, as committer only
+# The allowed values are public. No private address is stored here: everything else is refused.
+#
+# Deliberate push of foreign commits: STANDARDS_ALLOW_FOREIGN=1 git push
+# "git push --no-verify" skips every hook, so the CI job stays the binding check.
+#
+# Every check sits between "# [check:NAME]" and "# [end:NAME]" markers, see
+# tests/hooks/mutation-check.sh. Usage by git: pre-push <remote name> <remote url>,
+# the refs to be pushed arrive on stdin.
+
+ALLOWED_NAME="giordano137"
+ALLOWED_EMAIL="102177204+giordano137@users.noreply.github.com"
+
+remote_name="$1"
+
+# [check:bypass]
+if [ "${STANDARDS_ALLOW_FOREIGN:-}" = 1 ]; then
+  echo "pre-push: identity check skipped (STANDARDS_ALLOW_FOREIGN=1)" >&2
+  exit 0
+fi
+# [end:bypass]
+
+is_zero() { # is_zero <object id>: true for the all-zero id that git sends for a missing object
+  case "$1" in
+    *[!0]*) return 1 ;;
+  esac
+  return 0
+}
+
+allowed_author() { # allowed_author <name> <email>
+  case "$1|$2" in
+    "$ALLOWED_NAME|$ALLOWED_EMAIL") return 0 ;;
+    *'[bot]|'*'@users.noreply.github.com') return 0 ;;
+  esac
+  return 1
+}
+
+allowed_committer() { # allowed_committer <name> <email>
+  allowed_author "$1" "$2" && return 0
+  [ "$1|$2" = "GitHub|noreply@github.com" ]
+}
+
+bad=$(mktemp) || exit 1
+trap 'rm -f "$bad"' EXIT
+sep=$(printf '\037')
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # Deleting a ref sends nothing.
+  is_zero "$local_sha" && continue
+
+  # [check:tagger]
+  if [ "$(git cat-file -t "$local_sha" 2>/dev/null)" = tag ]; then
+    tagger=$(git cat-file -p "$local_sha" | sed -n 's/^tagger //p' | sed 's/ [0-9][0-9]* [+-][0-9][0-9][0-9][0-9]$//')
+    if [ "$tagger" != "$ALLOWED_NAME <$ALLOWED_EMAIL>" ]; then
+      echo "$local_ref  tagger    $tagger" >> "$bad"
+    fi
+  fi
+  # [end:tagger]
+
+  # Commits the remote does not have yet.
+  if ! is_zero "$remote_sha" && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    range="$remote_sha..$local_sha"
+  else
+    range="$local_sha --not --remotes=$remote_name"
+  fi
+
+  # shellcheck disable=SC2086
+  git log --format="%h${sep}%an${sep}%ae${sep}%cn${sep}%ce${sep}%s" $range 2>/dev/null |
+    while IFS="$sep" read -r h an ae cn ce subject; do
+      # [check:author]
+      allowed_author "$an" "$ae" || echo "$h  author    $an <$ae>  ($subject)" >> "$bad"
+      # [end:author]
+      # [check:committer]
+      allowed_committer "$cn" "$ce" || echo "$h  committer $cn <$ce>  ($subject)" >> "$bad"
+      # [end:committer]
+    done
+done
+
+count=$(wc -l < "$bad" | tr -d ' ')
+if [ "$count" -gt 0 ]; then
+  {
+    echo "pre-push: refusing to push, $count identity problem(s) in what would be sent (standards ADR 0002):"
+    head -n 10 "$bad" | sed 's/^/  /'
+    [ "$count" -le 10 ] || echo "  ... and $((count - 10)) more"
+    echo "Allowed: \"$ALLOWED_NAME <$ALLOWED_EMAIL>\" as author and committer, bots with a GitHub noreply address, GitHub's web committer."
+    echo "Fix the identity (git config user.name / user.email) and ask before rewriting history. Published history is never rewritten."
+    echo "Foreign commits on purpose: STANDARDS_ALLOW_FOREIGN=1 git push"
+  } >&2
+  exit 1
+fi
+exit 0
