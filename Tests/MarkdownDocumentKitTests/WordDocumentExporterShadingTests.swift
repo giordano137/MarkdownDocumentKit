@@ -31,4 +31,11 @@ private func paragraphs(of xml: String) -> [String] {
     let xml = try documentXML(for: "> [!TIP]\n> Body.\n\n```\ncode\n```")
     #expect(!xml.unicodeScalars.contains { (0xE000...0xF8FF).contains($0.value) })
 }
+// The system's monospaced font has a private name that no other program can resolve; readers fall
+// back to a serif font.
+@Test func codeInDOCXUsesAMonospacedFontOtherProgramsKnow() throws {
+    let xml = try documentXML(for: "```\ncode\n```")
+    #expect(!xml.contains(".AppleSystemUIFontMonospaced"))
+    #expect(xml.contains("w:ascii=\"Courier New\""))
+}
 #endif
