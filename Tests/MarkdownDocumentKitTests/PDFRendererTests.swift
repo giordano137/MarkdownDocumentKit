@@ -29,6 +29,49 @@ import Testing
 // unmodified on iOS, so this one test's AppKit-only pixel check still stands in for both platforms
 // in practice, even though it can't literally run on an iOS simulator.
 #if canImport(AppKit)
+/// Renders `markdown` with pure red block backgrounds and returns, for the column `x` (in points
+/// from the page's left edge), the number of separate red bands from top to bottom.
+private func redBands(in markdown: String, atX x: CGFloat) throws -> Int {
+    var theme = DocumentTheme.default
+    let red = PlatformColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+    theme.codeBlockBackground = red
+    theme.calloutTints[.note] = DocumentTheme.CalloutTint(background: red, accent: .black)
+    let attributed = DocumentRenderer.attributedString(from: DocumentParser.parse(markdown), title: "T", theme: theme)
+    let document = try #require(PDFDocument(data: try PDFRenderer.render(attributed)))
+    let page = try #require(document.page(at: 0))
+    let size = page.bounds(for: .mediaBox).size
+    let thumbnail = page.thumbnail(of: size, for: .mediaBox)
+    let cgImage = try #require(thumbnail.cgImage(forProposedRect: nil, context: nil, hints: nil))
+    let bitmap = NSBitmapImageRep(cgImage: cgImage)
+    let column = Int(x * CGFloat(bitmap.pixelsWide) / size.width)
+
+    var bands = 0
+    var inside = false
+    for y in 0..<bitmap.pixelsHigh {
+        let color = bitmap.colorAt(x: column, y: y)?.usingColorSpace(.sRGB)
+        let isRed = (color?.redComponent ?? 0) > 0.8 && (color?.greenComponent ?? 1) < 0.4
+        if isRed && !inside { bands += 1 }
+        inside = isRed
+    }
+    return bands
+}
+
+// Near the right edge of the text area, far past the end of every short line below: only a
+// background that spans the whole block reaches it, and only an unbroken one gives one band.
+@Test func codeBlockBackgroundIsOneBoxAcrossShortAndEmptyLines() throws {
+    #expect(try redBands(in: "```\na\n\nbb\n```", atX: 612 - 54 - 5) == 1)
+}
+
+@Test func calloutBackgroundIsOneBoxAroundLabelAndBody() throws {
+    #expect(try redBands(in: "> [!NOTE]\n> Short.", atX: 612 - 54 - 5) == 1)
+}
+
+@Test func adjacentBlocksKeepSeparateBoxes() throws {
+    #expect(try redBands(in: "```\na\n```\n\n```\nb\n```", atX: 612 - 54 - 5) == 2)
+}
+#endif
+
+#if canImport(AppKit)
 @Test func attachmentsStayInsideThePageMarginNotFlushWithTheLeftEdge() throws {
     // Regression guard for a real bug found by actually opening a generated PDF (no
     // text-content assertion can see a visual mis-position like this): `CTFrameGetLineOrigins`

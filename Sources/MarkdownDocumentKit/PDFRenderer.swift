@@ -65,6 +65,7 @@ public enum PDFRenderer {
             // Backgrounds first (e.g. a code block's shading, see DocumentRenderer.codeBlockBackground)
             // — `CTFrameDraw` below only ever draws glyphs, never `.backgroundColor`, unlike a live
             // NSTextView/TextKit stack which paints it automatically.
+            drawBlockBoxes(in: frame, of: attributedStringWithAttachmentSizing, context: context, textRect: textRect)
             drawBackgroundColors(in: frame, context: context, frameOrigin: textRect.origin)
             CTFrameDraw(frame, context)
             drawAttachmentImages(in: frame, context: context, frameOrigin: textRect.origin)
@@ -141,8 +142,49 @@ public enum PDFRenderer {
         return mutable
     }
 
-    /// Paints a filled rect behind every run carrying a `.backgroundColor` attribute (currently
-    /// just `DocumentRenderer.codeBlockBackground` on code blocks) — the PDF-specific half of a
+    /// One rounded box per `BlockBox` on this page: from the block's indent to the right edge of
+    /// the text area, from the top of its first line to the bottom of its last, so short lines,
+    /// empty lines and line spacing leave no holes. A block that continues on the next page gets
+    /// one box on each.
+    private static func drawBlockBoxes(
+        in frame: CTFrame, of attributedString: NSAttributedString, context: CGContext, textRect: CGRect
+    ) {
+        guard let lines = CTFrameGetLines(frame) as? [CTLine] else { return }
+        var lineOrigins = [CGPoint](repeating: .zero, count: lines.count)
+        CTFrameGetLineOrigins(frame, CFRange(location: 0, length: 0), &lineOrigins)
+
+        var boxes: [(box: BlockBox, rect: CGRect)] = []
+        for (lineIndex, line) in lines.enumerated() {
+            let location = CTLineGetStringRange(line).location
+            guard let box = attributedString.attribute(.blockBox, at: location, effectiveRange: nil) as? BlockBox else { continue }
+            let style = attributedString.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle
+            let indent = style?.headIndent ?? 0
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            let lineRect = CGRect(
+                x: textRect.minX + indent,
+                y: textRect.minY + lineOrigins[lineIndex].y - descent,
+                width: textRect.width - indent,
+                height: ascent + descent
+            )
+            if let last = boxes.last, last.box === box {
+                boxes[boxes.count - 1].rect = last.rect.union(lineRect)
+            } else {
+                boxes.append((box, lineRect))
+            }
+        }
+
+        for (box, rect) in boxes {
+            let padded = rect.insetBy(dx: -6, dy: -3)
+            context.setFillColor(box.color.cgColor)
+            context.addPath(CGPath(roundedRect: padded, cornerWidth: 4, cornerHeight: 4, transform: nil))
+            context.fillPath()
+        }
+    }
+
+    /// Paints a filled rect behind every run carrying a `.backgroundColor` attribute that is not part of
+    /// a `BlockBox` — the PDF-specific half of a
     /// pair with `withAttachmentSizingDelegates`/`drawAttachmentImages` above: raw CoreText only
     /// draws what it's explicitly told to, so anything a live NSTextView/TextKit stack would paint
     /// automatically (attachment images, background shading) needs its own manual pass here. Spans
@@ -171,7 +213,8 @@ public enum PDFRenderer {
 
             for run in runs {
                 guard let attributes = CTRunGetAttributes(run) as? [NSAttributedString.Key: Any],
-                    let color = attributes[.backgroundColor] as? PlatformColor
+                    let color = attributes[.backgroundColor] as? PlatformColor,
+                    attributes[.blockBox] == nil
                 else { continue }
 
                 let runRange = CTRunGetStringRange(run)
@@ -183,9 +226,6 @@ public enum PDFRenderer {
                     width: endOffset - startOffset,
                     height: ascent + descent
                 )
-                // Rounded, not a plain fill: reads as a genuine "tinted box" for a callout
-                // (README's original Phase 3 goal) rather than a flat highlight; a small enough
-                // radius that it doesn't visibly change a code block's existing rectangular look.
                 let cornerRadius: CGFloat = min(4, rect.height / 2)
                 let path = CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
                 context.setFillColor(color.cgColor)
