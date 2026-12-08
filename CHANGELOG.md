@@ -4,6 +4,11 @@ The full notes for each version are in the
 [GitHub releases](https://github.com/giordano137/MarkdownDocumentKit/releases).
 Versions follow [SemVer](https://semver.org); before `1.0.0` a minor version may break the API.
 
+## Unreleased
+
+- Fixed: in PDF output a code block or callout is one box, no longer a tint behind each piece of text.
+- Callout text is left-aligned instead of justified.
+
 ## 0.5.0 (2026-09-24)
 
 - Real, editable Word tables in DOCX export.

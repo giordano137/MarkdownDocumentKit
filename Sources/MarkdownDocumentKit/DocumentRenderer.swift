@@ -23,6 +23,19 @@ import UIKit
 #endif
 import Foundation
 
+/// Marks every character of one code block or callout, so `PDFRenderer` can paint a single box
+/// behind the whole block. `.backgroundColor` alone only says which glyphs are tinted, not which
+/// of them belong together. A reference type on purpose: two adjacent blocks of the same color
+/// have to stay two boxes.
+final class BlockBox: NSObject {
+    let color: PlatformColor
+    init(color: PlatformColor) { self.color = color }
+}
+
+extension NSAttributedString.Key {
+    static let blockBox = NSAttributedString.Key("MarkdownDocumentKit.blockBox")
+}
+
 public enum DocumentRenderer {
     /// US Letter (612pt wide) minus `PDFRenderer`'s own 54pt margins on each side — tables need
     /// to know the eventual page's content width up front, since (unlike text) they're rasterized
@@ -315,17 +328,12 @@ public enum DocumentRenderer {
 
     // MARK: - Callouts
 
-    /// A GFM alert (`> [!NOTE]` etc.): a bold, accent-colored label line, then the body text
-    /// tinted via a `.backgroundColor` attribute — the same mechanism `codeBlockBackground`
-    /// already uses, so no new PDF/DOCX-side handling is needed (`PDFRenderer` paints it manually
-    /// with rounded corners; DOCX's OOXML writer picks up `.backgroundColor` as text shading
-    /// automatically). The label itself carries no background: it's typically much shorter than
-    /// the body, and a `.backgroundColor` run only ever paints as wide as its own glyphs (real
-    /// here, and already true of `codeBlockBackground`) — tinting just the word "Note" would read
-    /// as an odd narrow highlight rather than a label sitting inside a wider box. No icon glyph
-    /// either: an emoji/symbol character risks rendering oddly through `PDFRenderer`'s raw
-    /// CoreText text-showing operators, which color-glyph fonts don't always cooperate with, so a
-    /// plain text label is the robust choice.
+    /// A GFM alert (`> [!NOTE]` etc.): a bold, accent-colored label line, then the body text.
+    /// Label and body carry one `BlockBox`, which `PDFRenderer` paints as a single box. The body
+    /// also has a `.backgroundColor` attribute for every other consumer (DOCX picks it up as text
+    /// shading, which is only as wide as the text; the label stays untinted there). No icon glyph:
+    /// an emoji/symbol character risks rendering oddly through `PDFRenderer`'s raw CoreText
+    /// text-showing operators, so a plain text label is the robust choice.
     private static func calloutParagraph(
         kind: CalloutKind,
         text: String,
@@ -355,12 +363,13 @@ public enum DocumentRenderer {
             baseFont: .systemFont(ofSize: theme.bodyFontSize),
             indent: theme.indentUnit,
             spacingAfter: theme.bodySpacing,
-            justified: true,
+            justified: false,
             formulaRenderer: formulaRenderer
         )
         let mutableBody = NSMutableAttributedString(attributedString: body)
         mutableBody.addAttribute(.backgroundColor, value: tint.background, range: NSRange(location: 0, length: mutableBody.length))
         result.append(mutableBody)
+        result.addAttribute(.blockBox, value: BlockBox(color: tint.background), range: NSRange(location: 0, length: result.length))
 
         return result
     }
@@ -422,6 +431,7 @@ public enum DocumentRenderer {
             ]
             result.append(NSAttributedString(string: line + "\n", attributes: attributes))
         }
+        result.addAttribute(.blockBox, value: BlockBox(color: theme.codeBlockBackground), range: NSRange(location: 0, length: result.length))
         return result
     }
 
