@@ -146,7 +146,7 @@ enum OOXMLTableWriter {
     /// Objective-C exception rather than returning a value, so this converts first and falls back
     /// to black only in the (here, never actually hit — `DocumentTheme`'s colors are always
     /// constructed as plain RGB) case that conversion itself fails.
-    private static func hexString(_ color: PlatformColor) -> String {
+    static func hexString(_ color: PlatformColor) -> String {
         guard let rgb = color.usingColorSpace(.deviceRGB) else { return "000000" }
         let r = Int((rgb.redComponent * 255).rounded())
         let g = Int((rgb.greenComponent * 255).rounded())
