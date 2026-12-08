@@ -12,7 +12,7 @@
 // font *family* stays out of scope.
 //
 // Two things this improves over a naive Markdown-to-NSAttributedString pass: paragraphs are
-// justified and hyphenated rather than ragged-right, and inline formatting goes through the same
+// justified rather than ragged-right, and inline formatting goes through the same
 // `NSAttributedString(markdown:)` pass consistently across every block type instead of only some.
 
 #if canImport(AppKit) || canImport(UIKit)
@@ -286,10 +286,11 @@ public enum DocumentRenderer {
 
     // MARK: - Paragraphs
 
-    /// Justified + hyphenated — the one concrete visual step up from the AppKit renderer this
+    /// Justified — the one concrete visual step up from the AppKit renderer this
     /// replaces, and most of what separates "looks like a printed page" from "looks like a
     /// text file". Headings/list items stay ragged-right on purpose: justifying short lines
-    /// produces ugly, uneven word-spacing that full paragraphs don't suffer from.
+    /// produces ugly, uneven word-spacing that full paragraphs don't suffer from. `hyphenationFactor`
+    /// is set, but `PDFRenderer`'s CoreText line breaking ignores it: PDF output is not hyphenated.
     private static func bodyParagraph(_ text: String, theme: DocumentTheme, formulaRenderer: FormulaRenderer?) -> NSAttributedString {
         inlineParagraph(
             text,
@@ -331,7 +332,7 @@ public enum DocumentRenderer {
     /// A GFM alert (`> [!NOTE]` etc.): a bold, accent-colored label line, then the body text.
     /// Label and body carry one `BlockBox`, which `PDFRenderer` paints as a single box. The body
     /// also has a `.backgroundColor` attribute for other consumers such as a text view or RTF.
-    /// AppKit's `.officeOpenXML` writer drops it, so DOCX output has no tint. No icon glyph: an
+    /// AppKit's `.officeOpenXML` writer drops it, so `WordDocumentExporter` adds the shading itself. No icon glyph: an
     /// emoji/symbol character risks rendering oddly through `PDFRenderer`'s raw CoreText
     /// text-showing operators, so a plain text label is the robust choice.
     private static func calloutParagraph(
