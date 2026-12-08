@@ -57,6 +57,7 @@ public enum WordDocumentExporter {
         diagramRenderer: DiagramRenderer? = nil
     ) throws -> Data {
         var tables: [(header: [String], alignments: [TableAlignment], rows: [[String]])] = []
+        var hasShading = false
         let attributed = NSMutableAttributedString()
         attributed.append(DocumentRenderer.styledTitle(title, theme: theme))
         let footnoteNumbers = DocumentRenderer.footnoteReferenceNumbers(in: blocks)
@@ -71,16 +72,20 @@ public enum WordDocumentExporter {
             case .footnoteDefinition:
                 continue
             default:
-                attributed.append(
-                    DocumentRenderer.blockParagraph(
-                        block,
-                        contentWidth: contentWidth,
-                        theme: theme,
-                        formulaRenderer: formulaRenderer,
-                        imageRenderer: imageRenderer,
-                        diagramRenderer: diagramRenderer
-                    )
+                let paragraph = DocumentRenderer.blockParagraph(
+                    block,
+                    contentWidth: contentWidth,
+                    theme: theme,
+                    formulaRenderer: formulaRenderer,
+                    imageRenderer: imageRenderer,
+                    diagramRenderer: diagramRenderer
                 )
+                if let marked = markingShadedParagraphs(in: paragraph) {
+                    attributed.append(marked)
+                    hasShading = true
+                } else {
+                    attributed.append(paragraph)
+                }
             }
         }
         DocumentRenderer.replaceFootnoteReferences(in: attributed, numbers: footnoteNumbers, theme: theme)
@@ -97,7 +102,7 @@ public enum WordDocumentExporter {
             from: NSRange(location: 0, length: attributed.length),
             documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]
         )
-        guard !tables.isEmpty || !footnoteNumbers.isEmpty else { return officeOpenXMLData }
+        guard !tables.isEmpty || !footnoteNumbers.isEmpty || hasShading else { return officeOpenXMLData }
 
         var entries: [ZipEntry]
         do {
@@ -120,6 +125,7 @@ public enum WordDocumentExporter {
                 ) ?? plainTextFallbackXML(header: table.header, rows: table.rows)
             try replacePlaceholderParagraph(index: index, in: &documentXML, with: tableXML)
         }
+        replaceShadingMarkers(in: &documentXML)
         replaceRawPositionWithSemanticSuperscript(in: &documentXML)
 
         let originalEntry = entries[documentIndex]
@@ -155,6 +161,56 @@ public enum WordDocumentExporter {
             range: range,
             withTemplate: "<w:vertAlign w:val=\"superscript\"/>"
         )
+    }
+
+    // MARK: - Paragraph shading
+
+    // AppKit's `.officeOpenXML` writer drops `.backgroundColor` entirely, so code blocks and
+    // callouts get their tint here: each of their paragraphs is prefixed with a marker carrying the
+    // color, which is then turned into `<w:shd>` paragraph shading (full width, unlike a text
+    // highlight). Same Private-Use-Area trick as the table placeholders below.
+
+    private static let shadeStart = "\u{E032}"
+    private static let shadeEnd = "\u{E033}"
+
+    /// `nil` if `block` is not a code block or callout.
+    private static func markingShadedParagraphs(in block: NSAttributedString) -> NSAttributedString? {
+        guard block.length > 0, let box = block.attribute(.blockBox, at: 0, effectiveRange: nil) as? BlockBox else { return nil }
+        let text = block.string as NSString
+        var starts: [Int] = []
+        var location = 0
+        while location < text.length {
+            starts.append(location)
+            location = NSMaxRange(text.paragraphRange(for: NSRange(location: location, length: 0)))
+        }
+
+        let result = NSMutableAttributedString(attributedString: block)
+        let marker = shadeStart + OOXMLTableWriter.hexString(box.color) + shadeEnd
+        // Back to front, so the earlier positions stay valid.
+        for start in starts.reversed() {
+            result.insert(NSAttributedString(string: marker, attributes: block.attributes(at: start, effectiveRange: nil)), at: start)
+        }
+        return result
+    }
+
+    /// `<w:shd>` goes first inside `<w:pPr>`: OOXML fixes the order of those children, and it comes
+    /// before everything AppKit's writer puts there (spacing, indent, alignment).
+    private static func replaceShadingMarkers(in documentXML: inout String) {
+        while let start = documentXML.range(of: shadeStart),
+            let end = documentXML.range(of: shadeEnd, range: start.upperBound..<documentXML.endIndex)
+        {
+            let color = String(documentXML[start.upperBound..<end.lowerBound])
+            documentXML.removeSubrange(start.lowerBound..<end.upperBound)
+            guard
+                let paragraph = documentXML.range(of: "<w:p>", options: .backwards, range: documentXML.startIndex..<start.lowerBound)
+            else { continue }
+            let shading = "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"\(color)\"/>"
+            if let properties = documentXML.range(of: "<w:pPr>", range: paragraph.upperBound..<start.lowerBound) {
+                documentXML.insert(contentsOf: shading, at: properties.upperBound)
+            } else {
+                documentXML.insert(contentsOf: "<w:pPr>\(shading)</w:pPr>", at: paragraph.upperBound)
+            }
+        }
     }
 
     // MARK: - Placeholder paragraphs
