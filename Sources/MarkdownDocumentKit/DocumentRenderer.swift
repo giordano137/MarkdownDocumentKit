@@ -330,9 +330,9 @@ public enum DocumentRenderer {
 
     /// A GFM alert (`> [!NOTE]` etc.): a bold, accent-colored label line, then the body text.
     /// Label and body carry one `BlockBox`, which `PDFRenderer` paints as a single box. The body
-    /// also has a `.backgroundColor` attribute for every other consumer (DOCX picks it up as text
-    /// shading, which is only as wide as the text; the label stays untinted there). No icon glyph:
-    /// an emoji/symbol character risks rendering oddly through `PDFRenderer`'s raw CoreText
+    /// also has a `.backgroundColor` attribute for other consumers such as a text view or RTF.
+    /// AppKit's `.officeOpenXML` writer drops it, so DOCX output has no tint. No icon glyph: an
+    /// emoji/symbol character risks rendering oddly through `PDFRenderer`'s raw CoreText
     /// text-showing operators, so a plain text label is the robust choice.
     private static func calloutParagraph(
         kind: CalloutKind,
