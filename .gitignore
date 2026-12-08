@@ -6,3 +6,6 @@
 *.swp
 *.swo
 *~
+
+# Local research/scratch notes — not part of the published repo.
+/notes/
