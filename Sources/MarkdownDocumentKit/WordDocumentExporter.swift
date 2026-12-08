@@ -58,6 +58,7 @@ public enum WordDocumentExporter {
     ) throws -> Data {
         var tables: [(header: [String], alignments: [TableAlignment], rows: [[String]])] = []
         var hasShading = false
+        // Code blocks are shaded too, so `hasShading` also covers the monospaced font below.
         let attributed = NSMutableAttributedString()
         attributed.append(DocumentRenderer.styledTitle(title, theme: theme))
         let footnoteNumbers = DocumentRenderer.footnoteReferenceNumbers(in: blocks)
@@ -126,6 +127,9 @@ public enum WordDocumentExporter {
             try replacePlaceholderParagraph(index: index, in: &documentXML, with: tableXML)
         }
         replaceShadingMarkers(in: &documentXML)
+        // The system's monospaced font has a private name only Apple's text system resolves.
+        // Courier New ships with Word on both macOS and Windows.
+        documentXML = documentXML.replacingOccurrences(of: "\".AppleSystemUIFontMonospaced\"", with: "\"Courier New\"")
         replaceRawPositionWithSemanticSuperscript(in: &documentXML)
 
         let originalEntry = entries[documentIndex]

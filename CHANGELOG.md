@@ -8,6 +8,7 @@ Versions follow [SemVer](https://semver.org); before `1.0.0` a minor version may
 
 - Fixed: in PDF output a code block or callout is one box, no longer a tint behind each piece of text.
 - Callout text is left-aligned instead of justified.
+- Fixed: DOCX export shades code blocks and callouts, and sets code in Courier New.
 
 ## 0.5.0 (2026-09-24)
 
