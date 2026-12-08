@@ -13,8 +13,8 @@ and/or `ImageRenderer`/`DiagramRenderer` implementation is the only glue
 code a consumer needs to add math/images/diagrams on top, and a
 `DocumentTheme` is entirely optional on top of that).
 
-- [x] Phase 1: block layout core — headings, paragraphs (justified,
-      hyphenated), lists, fenced code blocks. `DocumentBlock`/`DocumentParser`
+- [x] Phase 1: block layout core — headings, paragraphs (justified;
+      not hyphenated in PDF, CoreText ignores `hyphenationFactor`), lists, fenced code blocks. `DocumentBlock`/`DocumentParser`
       are pure Foundation; `DocumentRenderer`/`TableRenderer`/`PDFRenderer`
       run on **both AppKit (macOS) and UIKit (iOS)** from one shared
       implementation, via the `PlatformFont`/`PlatformColor`/`PlatformImage`
@@ -62,12 +62,13 @@ code a consumer needs to add math/images/diagrams on top, and a
       plain `.blockquote`. Rendered as a bold, accent-colored kind label
       ("Note"/"Tip"/"Warning"/"Important" — a plain text label, not an
       icon/emoji glyph: those risk rendering oddly through `PDFRenderer`'s
-      raw CoreText text-showing operators) above the body text, tinted via
-      a `.backgroundColor` attribute — the same mechanism
-      `codeBlockBackground` already used, now also drawn with rounded
-      corners in `PDFRenderer` rather than a flat rect (DOCX's shading stays
-      square either way — Word's own text shading has no rounded-corner
-      equivalent). Each kind gets its own fixed (not dynamic — an exported
+      raw CoreText text-showing operators) above the body text. `.backgroundColor` alone
+      only tints single glyph runs, so each callout and code block also
+      carries an internal `BlockBox`: `PDFRenderer` paints one rounded box
+      from it. AppKit's `.officeOpenXML` writer drops background colors, so
+      `WordDocumentExporter` writes them as paragraph shading itself (plain
+      `attributedString(from:...)` data written to DOCX has no tint).
+      Each kind gets its own fixed (not dynamic — an exported
       file has no live theme to resolve against) background/accent color
       pair.
 - [x] Phase 4 (formulas): `FormulaRenderer` injection point — a consumer
