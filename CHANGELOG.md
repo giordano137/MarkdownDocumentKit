@@ -4,7 +4,7 @@ The full notes for each version are in the
 [GitHub releases](https://github.com/giordano137/MarkdownDocumentKit/releases).
 Versions follow [SemVer](https://semver.org); before `1.0.0` a minor version may break the API.
 
-## Unreleased
+## 0.5.1 (2026-12-08)
 
 - Fixed: in PDF output a code block or callout is one box, no longer a tint behind each piece of text.
 - Callout text is left-aligned instead of justified.
