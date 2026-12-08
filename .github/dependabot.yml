@@ -1,0 +1,9 @@
+# The package has no dependencies, so only the actions are watched.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}
+    commit-message: {prefix: ci}
+    groups:
+      all: {patterns: ["*"]}
