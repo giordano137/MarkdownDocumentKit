@@ -7,7 +7,33 @@ on:
     branches: [main]
 
 jobs:
+  # Decides whether the macOS jobs have anything to test. A path filter on the whole workflow
+  # would not work: the required checks would never be reported and the pull request would stay
+  # blocked. A job skipped by `if:` is reported and counts as passed.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Look for changes that can affect build or tests
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          code=true
+          if files=$(git diff --name-only "$BASE...HEAD"); then
+            echo "$files"
+            echo "$files" | grep -qE '^(Sources/|Tests/|Package\.swift$|\.github/workflows/)' || code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   macos:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     # AppKit/CoreText-backed code (DocumentRenderer, PDFRenderer, TableRenderer) is Apple-only —
     # this package can't build or run its tests on a Linux runner at all.
     runs-on: macos-15
@@ -25,6 +51,8 @@ jobs:
         run: swift test
 
   ios-simulator:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     # DocumentRenderer/TableRenderer/PDFRenderer run on UIKit too (see README) — this is the one
     # job that would actually catch a regression there, since `swift build`/`swift test` above
     # only ever exercise the AppKit half. A plain `swift build` targeting the iOS SDK would only
